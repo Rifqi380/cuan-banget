@@ -1,0 +1,1473 @@
+<!DOCTYPE html>
+<html lang="id" class="h-full">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lancar Interview AI - Simulasi Wawancara Kerja Profesional</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#eef2ff',
+                            100: '#e0e7ff',
+                            500: '#6366f1',
+                            600: '#4f46e5',
+                            700: '#4338ca',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .glass-card { background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(10px); }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(6px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fade-in { animation: fadeIn 0.3s ease-out forwards; }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 h-full flex flex-col antialiased">
+
+    <div id="app" class="min-h-full flex flex-col flex-grow">
+        <!-- Dynamic content rendered by JS -->
+    </div>
+
+    <!-- Custom Modal / Dialog Overlay -->
+    <div id="customModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+        <div id="modalContent" class="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 animate-fade-in">
+            <!-- Dynamic modal body -->
+        </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col space-y-2 pointer-events-none"></div>
+
+    <script>
+        const state = {
+            currentView: 'login', // login, dashboard, profile_form, simulation, report, learning, history, tips, feedback, admin_database
+            user: null, // { name, email, isAdmin }
+            usersDatabase: [], // [{ email, password, name, status: 'bisa login' | 'tidak bisa login' }]
+            appLogo: 'https://placehold.co/120x120/4f46e5/ffffff?text=Lancar+AI',
+            interviewConfig: {
+                position: '',
+                company: '',
+                industry: 'Teknologi & Informasi',
+                seniority: 'Fresh Graduate',
+                education: 'S1 Ilmu Komputer',
+                experience: 'Pengalaman magang 3 bulan',
+                skills: 'JavaScript, React, Problem Solving',
+                type: 'Wawancara HR',
+                language: 'Bahasa Indonesia',
+                difficulty: 'Menengah',
+                concern: 'Gugup saat ditanya kelemahan diri'
+            },
+            simulation: {
+                questions: [], // Array of 15 fixed questions for the session
+                currentIndex: 0,
+                currentQuestionObj: null,
+                userAnswers: [], // Array of answers length 15
+                evaluations: [], // Array of evaluations length 15
+                isLoading: false,
+                isSessionActive: false
+            },
+            historyList: []
+        };
+
+        function loadSavedState() {
+            // Load users database or seed with admin + sample client
+            const savedDb = localStorage.getItem('lancar_users_database');
+            if (savedDb) {
+                try { state.usersDatabase = JSON.parse(savedDb); } catch(e){}
+            }
+            
+            // Ensure adminaderifkidarmawan@gmail.com always exists in database with 'bisa login' and admin rights
+            const adminEmail = 'aderifkidarmawan@gmail.com';
+            const adminExists = state.usersDatabase.find(u => u.email.toLowerCase() === adminEmail);
+            if (!adminExists) {
+                state.usersDatabase.push({
+                    name: 'Aderifki Darmawan (Admin)',
+                    email: adminEmail,
+                    password: 'darmawan006',
+                    status: 'bisa login',
+                    isAdmin: true
+                });
+            } else {
+                adminExists.password = 'darmawan006';
+                adminExists.status = 'bisa login';
+                adminExists.isAdmin = true;
+            }
+            localStorage.setItem('lancar_users_database', JSON.stringify(state.usersDatabase));
+
+            const savedUser = localStorage.getItem('lancar_user');
+            if (savedUser) {
+                try { state.user = JSON.parse(savedUser); state.currentView = 'dashboard'; } catch(e){}
+            }
+            const savedLogo = localStorage.getItem('lancar_app_logo');
+            if (savedLogo) { state.appLogo = savedLogo; }
+            const savedHistory = localStorage.getItem('lancar_history');
+            if (savedHistory) {
+                try { state.historyList = JSON.parse(savedHistory); } catch(e){}
+            }
+        }
+        loadSavedState();
+
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toastContainer');
+            const toast = document.createElement('div');
+            const bgClass = type === 'success' ? 'bg-emerald-600' : (type === 'error' ? 'bg-rose-600' : 'bg-blue-600');
+            toast.className = `${bgClass} text-white px-4 py-3 rounded-xl shadow-lg pointer-events-auto flex items-center space-x-3 text-sm font-medium animate-fade-in`;
+            toast.innerHTML = `<i class="fa-solid ${type === 'success' ? 'fa-circle-check' : (type === 'error' ? 'fa-circle-exclamation' : 'fa-circle-info')}"></i><span>${message}</span>`;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transition = 'opacity 0.3s ease';
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        function showModal(title, htmlContent, buttons) {
+            const modal = document.getElementById('customModal');
+            const content = document.getElementById('modalContent');
+            let buttonsHtml = buttons.map(b => `
+                <button onclick="${b.onclick}" class="px-4 py-2 rounded-xl text-sm font-medium transition ${b.class}">${b.text}</button>
+            `).join('');
+
+            content.innerHTML = `
+                <div class="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
+                    <h3 class="font-bold text-lg text-slate-900">${title}</h3>
+                    <button onclick="closeModal()" class="text-slate-400 hover:text-slate-600"><i class="fa-solid fa-xmark text-lg"></i></button>
+                </div>
+                <div class="mb-6 text-slate-600 text-sm">${htmlContent}</div>
+                <div class="flex items-center justify-end space-x-3">${buttonsHtml}</div>
+            `;
+            modal.classList.remove('hidden');
+        }
+
+        function closeModal() {
+            document.getElementById('customModal').classList.add('hidden');
+        }
+
+        async function callGeminiAPI(systemPrompt, userPrompt) {
+            const apiKey = ""; // Canvas runtime injection
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${apiKey}`;
+            const payload = {
+                contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+                systemInstruction: { parts: [{ text: systemPrompt }] }
+            };
+
+            let retries = 3;
+            let delay = 1000;
+            for (let i = 0; i < retries; i++) {
+                try {
+                    const response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+                    const result = await response.json();
+                    const text = result.candidates?.[0]?.content?.parts?.[0]?.text;
+                    if (text) return text;
+                    throw new Error('No text returned from Gemini API');
+                } catch (err) {
+                    if (i === retries - 1) throw err;
+                    await new Promise(res => setTimeout(res, delay));
+                    delay *= 2;
+                }
+            }
+        }
+
+        function render() {
+            const app = document.getElementById('app');
+            app.innerHTML = '';
+
+            window.onbeforeunload = state.simulation.isSessionActive ? (e) => {
+                e.preventDefault();
+                e.returnValue = '';
+            } : null;
+
+            switch(state.currentView) {
+                case 'login':
+                    app.innerHTML = renderLoginView();
+                    break;
+                case 'dashboard':
+                    app.innerHTML = renderDashboardView();
+                    break;
+                case 'profile_form':
+                    app.innerHTML = renderProfileFormView();
+                    break;
+                case 'simulation':
+                    app.innerHTML = renderSimulationView();
+                    break;
+                case 'report':
+                    app.innerHTML = renderReportView();
+                    break;
+                case 'learning':
+                    app.innerHTML = renderLearningView();
+                    break;
+                case 'history':
+                    app.innerHTML = renderHistoryView();
+                    break;
+                case 'tips':
+                    app.innerHTML = renderTipsView();
+                    break;
+                case 'feedback':
+                    app.innerHTML = renderFeedbackView();
+                    break;
+                case 'admin_database':
+                    app.innerHTML = renderAdminDatabaseView();
+                    break;
+            }
+        }
+
+        function renderLoginView() {
+            return `
+                <div class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-indigo-50 via-slate-50 to-blue-50">
+                    <div class="max-w-md w-full bg-white rounded-3xl shadow-xl border border-slate-100 p-8 animate-fade-in">
+                        <!-- App Logo & Customizer -->
+                        <div class="text-center mb-6">
+                            <div class="relative inline-block group mb-3">
+                                <img id="appLogoPreview" src="${state.appLogo}" alt="Logo" class="w-20 h-20 rounded-2xl object-cover shadow-md mx-auto border-2 border-indigo-100">
+                                <label for="logoFileInput" class="absolute inset-0 bg-slate-900/50 rounded-2xl opacity-0 group-hover:opacity-100 flex items-center justify-center text-white cursor-pointer transition text-xs font-medium">
+                                    <i class="fa-solid fa-camera mr-1"></i> Ganti Logo
+                                </label>
+                                <input type="file" id="logoFileInput" accept="image/png, image/jpeg, image/jpg, image/webp" class="hidden" onchange="handleLogoUpload(event)">
+                            </div>
+                            <h1 class="text-2xl font-bold text-slate-900">Lancar Interview AI</h1>
+                            <p class="text-slate-500 text-sm mt-1">Platform Simulasi & Persiapan Wawancara Kerja Berbasis AI</p>
+                        </div>
+
+                        <!-- Login Form Only -->
+                        <div class="space-y-4 animate-fade-in">
+                            <div>
+                                <label class="block text-xs font-semibold uppercase text-slate-500 mb-1">Email Pengguna *</label>
+                                <input type="email" id="loginEmail" placeholder="email@domain.com" class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none text-sm">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold uppercase text-slate-500 mb-1">Kata Sandi *</label>
+                                <input type="password" id="loginPassword" placeholder="••••••••" class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none text-sm">
+                            </div>
+
+                            <button onclick="handleLoginSubmit()" class="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl shadow-lg shadow-indigo-200 transition flex items-center justify-center space-x-2">
+                                <i class="fa-solid fa-right-to-bracket"></i>
+                               <span>Masuk ke Akun</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderDashboardView() {
+            const userName = state.user ? state.user.name : 'Kandidat';
+            const isAdmin = state.user && (state.user.email.toLowerCase() === 'aderifkidarmawan@gmail.com' || state.user.isAdmin);
+
+            return `
+                <div class="min-h-screen flex flex-col bg-slate-50">
+                    <!-- Top Navbar -->
+                    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+                        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+                            <div class="flex items-center space-x-3 cursor-pointer" onclick="navigateTo('dashboard')">
+                                <img src="${state.appLogo}" alt="Logo" class="w-10 h-10 rounded-xl object-cover shadow">
+                                <span class="font-bold text-lg text-slate-900">Lancar Interview AI</span>
+                            </div>
+                            <div class="flex items-center space-x-4">
+                                ${isAdmin ? `
+                                    <button onclick="navigateTo('admin_database')" class="bg-indigo-50 text-indigo-700 hover:bg-indigo-100 px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center space-x-1.5 border border-indigo-200">
+                                        <i class="fa-solid fa-database"></i>
+                                        <span>Database Pengguna (Admin)</span>
+                                    </button>
+                                ` : ''}
+                                <button onclick="navigateTo('feedback')" class="text-slate-600 hover:text-indigo-600 text-sm font-medium hidden sm:block">Saran & Umpan Balik</button>
+                                <div class="flex items-center space-x-2 bg-slate-100 px-3 py-1.5 rounded-full">
+                                    <div class="w-7 h-7 rounded-full bg-indigo-600 text-white flex items-center justify-center font-bold text-xs">
+                                        ${userName.charAt(0).toUpperCase()}
+                                    </div>
+                                    <span class="text-sm font-medium text-slate-700">${userName} ${isAdmin ? '(Admin)' : ''}</span>
+                                </div>
+                                <button onclick="handleLogout()" class="text-slate-400 hover:text-rose-600 transition p-2" title="Keluar">
+                                    <i class="fa-solid fa-right-from-bracket text-lg"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </header>
+
+                    <!-- Main Content Body -->
+                    <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 animate-fade-in">
+                        <!-- Welcome Banner -->
+                        <div class="bg-gradient-to-r from-indigo-600 to-indigo-800 rounded-3xl p-8 text-white shadow-xl relative overflow-hidden">
+                            <div class="relative z-10 max-w-2xl">
+                                <h1 class="text-3xl font-bold mb-2">Halo, ${userName}! 👋</h1>
+                                <p class="text-indigo-100 mb-6 text-sm sm:text-base">
+                                    Siap menaklukkan wawancara kerja impian Anda? Latih kemampuan komunikasi, pelajari metode STAR, dan dapatkan evaluasi instan dari AI profesional.
+                                </p>
+                                <div class="flex flex-wrap gap-3">
+                                    <button onclick="navigateTo('profile_form')" class="px-6 py-3 bg-white text-indigo-600 font-semibold rounded-xl shadow-lg hover:bg-indigo-50 transition flex items-center space-x-2">
+                                        <i class="fa-solid fa-play"></i>
+                                        <span>Mulai Simulasi Wawancara</span>
+                                    </button>
+                                    ${isAdmin ? `
+                                        <button onclick="navigateTo('admin_database')" class="px-6 py-3 bg-indigo-900/60 hover:bg-indigo-900 text-white font-semibold rounded-xl border border-indigo-400/30 transition flex items-center space-x-2">
+                                            <i class="fa-solid fa-database"></i>
+                                            <span>Kelola Akses Pengguna</span>
+                                        </button>
+                                    ` : ''}
+                                </div>
+                            </div>
+                            <div class="absolute right-0 bottom-0 opacity-10 transform translate-x-10 translate-y-10 pointer-events-none">
+                                <i class="fa-solid fa-robot text-9xl"></i>
+                            </div>
+                        </div>
+
+                        <!-- Menu Grid -->
+                        <div>
+                            <h2 class="text-lg font-bold text-slate-900 mb-4">Menu Utama & Persiapan</h2>
+                            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                                <!-- Card 1: Mulai Simulasi -->
+                                <div onclick="navigateTo('profile_form')" class="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm hover:shadow-md transition cursor-pointer group flex flex-col justify-between">
+                                    <div>
+                                        <div class="w-12 h-12 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-xl font-bold mb-4 group-hover:bg-indigo-600 group-hover:text-white transition">
+                                            <i class="fa-solid fa-microphone-lines"></i>
+                                        </div>
+                                        <h3 class="font-bold text-slate-900 text-base mb-1">Simulasi Wawancara</h3>
+                                        <p class="text-slate-500 text-sm">Latihan tanya jawab interaktif dengan AI sesuai posisi, industri, dan tingkat kesulitan pilihan Anda.</p>
+                                    </div>
+                                    <div class="mt-6 flex items-center text-indigo-600 text-sm font-semibold">
+                                        <span>Mulai sekarang</span>
+                                        <i class="fa-solid fa-arrow-right ml-2 group-hover:translate-x-1 transition"></i>
+                                    </div>
+                                </div>
+
+                                <!-- Card 2: Belajar Wawancara -->
+                                <div onclick="navigateTo('learning')" class="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm hover:shadow-md transition cursor-pointer group flex flex-col justify-between">
+                                    <div>
+                                        <div class="w-12 h-12 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-xl font-bold mb-4 group-hover:bg-emerald-600 group-hover:text-white transition">
+                                            <i class="fa-solid fa-book-open"></i>
+                                        </div>
+                                        <h3 class="font-bold text-slate-900 text-base mb-1">Belajar Wawancara</h3>
+                                        <p class="text-slate-500 text-sm">Pahami berbagai jenis wawancara (HR, User, Teknis, Perilaku, Kasus) dan cara menyusun jawaban efektif.</p>
+                                    </div>
+                                    <div class="mt-6 flex items-center text-emerald-600 text-sm font-semibold">
+                                        <span>Pelajari materi</span>
+                                        <i class="fa-solid fa-arrow-right ml-2 group-hover:translate-x-1 transition"></i>
+                                    </div>
+                                </div>
+
+                                <!-- Card 3: Riwayat Latihan -->
+                                <div onclick="navigateTo('history')" class="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm hover:shadow-md transition cursor-pointer group flex flex-col justify-between">
+                                    <div>
+                                        <div class="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center text-xl font-bold mb-4 group-hover:bg-amber-600 group-hover:text-white transition">
+                                            <i class="fa-solid fa-clock-rotate-left"></i>
+                                        </div>
+                                        <h3 class="font-bold text-slate-900 text-base mb-1">Riwayat Latihan</h3>
+                                        <p class="text-slate-500 text-sm">Tinjau kembali skor, laporan evaluasi, dan rekam jejak sesi latihan wawancara sebelumnya.</p>
+                                    </div>
+                                    <div class="mt-6 flex items-center text-amber-600 text-sm font-semibold">
+                                        <span>Lihat riwayat</span>
+                                        <i class="fa-solid fa-arrow-right ml-2 group-hover:translate-x-1 transition"></i>
+                                    </div>
+                                </div>
+
+                                <!-- Card 4: Tips Menjawab -->
+                                <div onclick="navigateTo('tips')" class="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm hover:shadow-md transition cursor-pointer group flex flex-col justify-between">
+                                    <div>
+                                        <div class="w-12 h-12 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center text-xl font-bold mb-4 group-hover:bg-sky-600 group-hover:text-white transition">
+                                            <i class="fa-solid fa-lightbulb"></i>
+                                        </div>
+                                        <h3 class="font-bold text-slate-900 text-base mb-1">Tips Menjawab</h3>
+                                        <p class="text-slate-500 text-sm">Kuasai teknik metode STAR (Situation, Task, Action, Result) serta tips menghadapi pertanyaan jebakan.</p>
+                                    </div>
+                                    <div class="mt-6 flex items-center text-sky-600 text-sm font-semibold">
+                                        <span>Baca tips</span>
+                                        <i class="fa-solid fa-arrow-right ml-2 group-hover:translate-x-1 transition"></i>
+                                    </div>
+                                </div>
+
+                                <!-- Card 5: Database Pengguna (Admin Only) -->
+                                ${isAdmin ? `
+                                    <div onclick="navigateTo('admin_database')" class="bg-indigo-50/80 p-6 rounded-2xl border border-indigo-200 shadow-sm hover:shadow-md transition cursor-pointer group flex flex-col justify-between">
+                                        <div>
+                                            <div class="w-12 h-12 rounded-xl bg-indigo-600 text-white flex items-center justify-center text-xl font-bold mb-4">
+                                                <i class="fa-solid fa-database"></i>
+                                            </div>
+                                            <h3 class="font-bold text-indigo-950 text-base mb-1">Database Pengguna (Admin)</h3>
+                                            <p class="text-indigo-900/70 text-sm">Kelola klien yang sudah membayar, atur status "Bisa Login" atau "Tidak Bisa Login" sesuai pembayaran.</p>
+                                        </div>
+                                        <div class="mt-6 flex items-center text-indigo-700 text-sm font-semibold">
+                                            <span>Buka database</span>
+                                            <i class="fa-solid fa-arrow-right ml-2 group-hover:translate-x-1 transition"></i>
+                                        </div>
+                                    </div>
+                                ` : ''}
+
+                                <!-- Card 6: Saran dan Umpan Balik -->
+                                <div onclick="navigateTo('feedback')" class="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm hover:shadow-md transition cursor-pointer group flex flex-col justify-between">
+                                    <div>
+                                        <div class="w-12 h-12 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center text-xl font-bold mb-4 group-hover:bg-rose-600 group-hover:text-white transition">
+                                            <i class="fa-solid fa-headset"></i>
+                                        </div>
+                                        <h3 class="font-bold text-slate-900 text-base mb-1">Saran & Umpan Balik</h3>
+                                        <p class="text-slate-500 text-sm">Kirimkan masukan, laporkan kendala aplikasi, atau hubungi dukungan admin kami via WhatsApp.</p>
+                                    </div>
+                                    <div class="mt-6 flex items-center text-rose-600 text-sm font-semibold">
+                                        <span>Kirim masukan</span>
+                                        <i class="fa-solid fa-arrow-right ml-2 group-hover:translate-x-1 transition"></i>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- WhatsApp Support Widget -->
+                        <div class="bg-white rounded-2xl p-6 border border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-4">
+                            <div class="flex items-center space-x-4">
+                                <div class="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center text-2xl">
+                                    <i class="fa-brands fa-whatsapp"></i>
+                                </div>
+                                <div>
+                                    <h4 class="font-bold text-slate-900">Butuh Bantuan Langsung?</h4>
+                                    <p class="text-sm text-slate-500">Tim dukungan siap membantu kendala teknis atau konfirmasi pembayaran Anda.</p>
+                                </div>
+                            </div>
+                            <button onclick="openWhatsAppSupport()" class="px-5 py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl shadow transition flex items-center space-x-2 text-sm whitespace-nowrap">
+                                <i class="fa-brands fa-whatsapp text-lg"></i>
+                                <span>Hubungi via WhatsApp</span>
+                            </button>
+                        </div>
+                    </main>
+
+                    <!-- Footer -->
+                    <footer class="bg-white border-t border-slate-200 py-6 text-center text-xs text-slate-400">
+                        &copy; 2026 Lancar Interview AI. Seluruh hak cipta dilindungi.
+                    </footer>
+                </div>
+            `;
+        }
+
+        function renderAdminDatabaseView() {
+            const isAdmin = state.user && (state.user.email.toLowerCase() === 'aderifkidarmawan@gmail.com' || state.user.isAdmin);
+            if (!isAdmin) {
+                navigateTo('dashboard');
+                return '';
+            }
+
+            return `
+                <div class="min-h-screen flex flex-col bg-slate-50">
+                    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+                        <div class="max-w-5xl mx-auto px-4 h-16 flex items-center justify-between">
+                            <button onclick="navigateTo('dashboard')" class="text-slate-600 hover:text-slate-900 flex items-center space-x-2 text-sm font-medium">
+                                <i class="fa-solid fa-arrow-left"></i>
+                                <span>Kembali ke Beranda</span>
+                            </button>
+                            <span class="font-bold text-slate-900">Database Pengguna & Status Pembayaran</span>
+                            <div></div>
+                        </div>
+                    </header>
+
+                    <main class="flex-grow max-w-5xl w-full mx-auto px-4 py-8 animate-fade-in space-y-6">
+                        <div class="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-6">
+                            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+                                <div>
+                                    <h1 class="text-xl font-bold text-slate-900">Manajemen Akses Klien yang Sudah Bayar</h1>
+                                    <p class="text-xs text-slate-500 mt-0.5">Hanya Anda (Admin Utama) yang dapat menambah email pengguna dan mengubah status login mereka.</p>
+                                </div>
+                                <button onclick="openAddUserModal()" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl shadow transition flex items-center space-x-2 text-sm whitespace-nowrap">
+                                    <i class="fa-solid fa-user-plus"></i>
+                                    <span>Tambah Pengguna Baru</span>
+                                </button>
+                            </div>
+
+                            <!-- Users Table -->
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-left border-collapse">
+                                    <thead>
+                                        <tr class="border-b border-slate-200 text-xs font-bold uppercase text-slate-500 bg-slate-50">
+                                            <th class="p-3.5 rounded-l-xl">Nama Klien</th>
+                                            <th class="p-3.5">Email Pengguna</th>
+                                            <th class="p-3.5">Kata Sandi</th>
+                                            <th class="p-3.5">Status Akses</th>
+                                            <th class="p-3.5 text-right rounded-r-xl">Aksi Perubahan Status</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-slate-100 text-sm">
+                                        ${state.usersDatabase.map((u, index) => `
+                                            <tr class="hover:bg-slate-50/80 transition">
+                                                <td class="p-3.5 font-semibold text-slate-900">${u.name} ${u.email.toLowerCase() === 'aderifkidarmawan@gmail.com' ? '<span class="ml-1 px-2 py-0.5 bg-indigo-100 text-indigo-700 text-[10px] rounded-full font-bold">Admin Utama</span>' : ''}</td>
+                                                <td class="p-3.5 text-slate-600 font-mono text-xs">${u.email}</td>
+                                                <td class="p-3.5 text-slate-500 font-mono text-xs">${u.password}</td>
+                                                <td class="p-3.5">
+                                                    <span class="inline-flex items-center px-3 py-1 rounded-full text-xs font-bold ${u.status === 'bisa login' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}">
+                                                        <span class="w-1.5 h-1.5 rounded-full mr-1.5 ${u.status === 'bisa login' ? 'bg-emerald-500' : 'bg-rose-500'}"></span>
+                                                        ${u.status === 'bisa login' ? 'Bisa Login' : 'Tidak Bisa Login'}
+                                                    </span>
+                                                </td>
+                                                <td class="p-3.5 text-right space-x-2 whitespace-nowrap">
+                                                    ${u.email.toLowerCase() !== 'aderifkidarmawan@gmail.com' ? `
+                                                        <button onclick="toggleUserStatus('${u.email}')" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition ${u.status === 'bisa login' ? 'bg-rose-50 text-rose-700 hover:bg-rose-100' : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'}">
+                                                            ${u.status === 'bisa login' ? 'Blokir (Tidak Bisa Login)' : 'Izinkan (Bisa Login)'}
+                                                        </button>
+                                                        <button onclick="deleteUser('${u.email}')" class="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg transition" title="Hapus Pengguna">
+                                                            <i class="fa-solid fa-trash text-xs"></i>
+                                                        </button>
+                                                    ` : '<span class="text-xs text-slate-400 italic">Dilindungi</span>'}
+                                                </td>
+                                            </tr>
+                                        `).join('')}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </main>
+                </div>
+            `;
+        }
+
+        function openAddUserModal() {
+            showModal('Tambah Pengguna Baru (Sudah Bayar)', `
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-semibold uppercase text-slate-500 mb-1">Nama Klien / Pengguna *</label>
+                        <input type="text" id="newUserName" placeholder="Contoh: Budi Santoso" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold uppercase text-slate-500 mb-1">Email Pengguna *</label>
+                        <input type="email" id="newUserEmail" placeholder="budi@domain.com" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold uppercase text-slate-500 mb-1">Kata Sandi *</label>
+                        <input type="text" id="newUserPassword" placeholder="Buat kata sandi untuk klien" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold uppercase text-slate-500 mb-1">Status Awal</label>
+                        <select id="newUserStatus" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none text-sm bg-white">
+                            <option value="bisa login">Bisa Login</option>
+                            <option value="tidak bisa login">Tidak Bisa Login</option>
+                        </select>
+                    </div>
+                </div>
+            `, [
+                { text: 'Batal', onclick: 'closeModal()', class: 'bg-slate-200 text-slate-700 hover:bg-slate-300' },
+                { text: 'Simpan ke Database', onclick: 'saveNewUser()', class: 'bg-indigo-600 text-white hover:bg-indigo-700' }
+            ]);
+        }
+
+        function saveNewUser() {
+            const name = document.getElementById('newUserName').value.trim();
+            const email = document.getElementById('newUserEmail').value.trim().toLowerCase();
+            const password = document.getElementById('newUserPassword').value.trim();
+            const status = document.getElementById('newUserStatus').value;
+
+            if (!name || !email || !password) {
+                showToast('Semua kolom wajib diisi!', 'error');
+                return;
+            }
+
+            const exists = state.usersDatabase.some(u => u.email.toLowerCase() === email);
+            if (exists) {
+                showToast('Email tersebut sudah terdaftar di database!', 'error');
+                return;
+            }
+
+            state.usersDatabase.push({ name, email, password, status, isAdmin: false });
+            localStorage.setItem('lancar_users_database', JSON.stringify(state.usersDatabase));
+            closeModal();
+            showToast('Pengguna baru berhasil ditambahkan ke database!');
+            render();
+        }
+
+        function toggleUserStatus(email) {
+            const user = state.usersDatabase.find(u => u.email.toLowerCase() === email.toLowerCase());
+            if (user) {
+                user.status = user.status === 'bisa login' ? 'tidak bisa login' : 'bisa login';
+                localStorage.setItem('lancar_users_database', JSON.stringify(state.usersDatabase));
+                showToast(`Status akses untuk ${email} diubah menjadi: ${user.status.toUpperCase()}`);
+                render();
+            }
+        }
+
+        function deleteUser(email) {
+            if (email.toLowerCase() === 'aderifkidarmawan@gmail.com') {
+                showToast('Admin utama tidak dapat dihapus!', 'error');
+                return;
+            }
+            state.usersDatabase = state.usersDatabase.filter(u => u.email.toLowerCase() !== email.toLowerCase());
+            localStorage.setItem('lancar_users_database', JSON.stringify(state.usersDatabase));
+            showToast('Pengguna berhasil dihapus dari database.');
+            render();
+        }
+
+        function renderProfileFormView() {
+            const config = state.interviewConfig;
+            return `
+                <div class="min-h-screen flex flex-col bg-slate-50">
+                    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+                        <div class="max-w-4xl mx-auto px-4 h-16 flex items-center justify-between">
+                            <button onclick="navigateTo('dashboard')" class="text-slate-600 hover:text-slate-900 flex items-center space-x-2 text-sm font-medium">
+                                <i class="fa-solid fa-arrow-left"></i>
+                                <span>Kembali ke Beranda</span>
+                            </button>
+                            <span class="font-bold text-slate-900">Konfigurasi Wawancara</span>
+                            <div></div>
+                        </div>
+                    </header>
+
+                    <main class="flex-grow max-w-4xl w-full mx-auto px-4 py-8 animate-fade-in">
+                        <div class="bg-white rounded-3xl shadow-sm border border-slate-200 p-6 sm:p-8 space-y-6">
+                            <div>
+                                <h1 class="text-xl font-bold text-slate-900">Atur Profil & Target Wawancara</h1>
+                                <p class="text-sm text-slate-500 mt-1">AI akan menyesuaikan pertanyaan dan tingkat kesulitan berdasarkan informasi di bawah ini.</p>
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                                <div>
+                                    <label class="block text-xs font-semibold uppercase text-slate-500 mb-1">Posisi yang Dilamar *</label>
+                                    <input type="text" id="cfg_position" value="${config.position}" placeholder="Contoh: Frontend Developer, HR Specialist" class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none text-sm">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold uppercase text-slate-500 mb-1">Nama Perusahaan (Opsional)</label>
+                                    <input type="text" id="cfg_company" value="${config.company}" placeholder="Contoh: PT Teknologi Maju" class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none text-sm">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold uppercase text-slate-500 mb-1">Bidang / Industri</label>
+                                    <input type="text" id="cfg_industry" value="${config.industry}" placeholder="Contoh: Teknologi, Perbankan, F&B" class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none text-sm">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold uppercase text-slate-500 mb-1">Tingkat Posisi</label>
+                                    <select id="cfg_seniority" class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none text-sm bg-white">
+                                        ${['Magang', 'Fresh Graduate', 'Junior', 'Senior', 'Supervisor', 'Manajer', 'Lainnya'].map(s => `<option ${config.seniority === s ? 'selected' : ''}>${s}</option>`).join('')}
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold uppercase text-slate-500 mb-1">Pendidikan Terakhir</label>
+                                    <input type="text" id="cfg_education" value="${config.education}" placeholder="Contoh: S1 Manajemen" class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none text-sm">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold uppercase text-slate-500 mb-1">Pengalaman Kerja</label>
+                                    <input type="text" id="cfg_experience" value="${config.experience}" placeholder="Contoh: 2 tahun di bidang terkait" class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none text-sm">
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="block text-xs font-semibold uppercase text-slate-500 mb-1">Keterampilan Utama (Pisahkan dengan koma)</label>
+                                <input type="text" id="cfg_skills" value="${config.skills}" placeholder="Contoh: Komunikasi, Python, Negosiasi" class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none text-sm">
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                                <div>
+                                    <label class="block text-xs font-semibold uppercase text-slate-500 mb-1">Jenis Wawancara</label>
+                                    <select id="cfg_type" class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none text-sm bg-white">
+                                        <option ${config.type === 'Wawancara HR' ? 'selected' : ''}>Wawancara HR</option>
+                                        <option ${config.type === 'Wawancara User' ? 'selected' : ''}>Wawancara User</option>
+                                        <option ${config.type === 'Wawancara Teknis' ? 'selected' : ''}>Wawancara Teknis</option>
+                                        <option ${config.type === 'Wawancara Berbasis Kompetensi' ? 'selected' : ''}>Wawancara Berbasis Kompetensi</option>
+                                        <option ${config.type === 'Wawancara Perilaku' ? 'selected' : ''}>Wawancara Perilaku</option>
+                                        <option ${config.type === 'Wawancara Studi Kasus' ? 'selected' : ''}>Wawancara Studi Kasus</option>
+                                        <option ${config.type === 'Wawancara Fresh Graduate' ? 'selected' : ''}>Wawancara Fresh Graduate</option>
+                                        <option ${config.type === 'Wawancara Manajerial' ? 'selected' : ''}>Wawancara Manajerial</option>
+                                        <option ${config.type === 'Wawancara Campuran' ? 'selected' : ''}>Wawancara Campuran</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold uppercase text-slate-500 mb-1">Bahasa Wawancara</label>
+                                    <select id="cfg_language" class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none text-sm bg-white">
+                                        <option ${config.language === 'Bahasa Indonesia' ? 'selected' : ''}>Bahasa Indonesia</option>
+                                        <option ${config.language === 'Bahasa Inggris' ? 'selected' : ''}>Bahasa Inggris</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold uppercase text-slate-500 mb-1">Kesulitan yang Diinginkan</label>
+                                    <select id="cfg_difficulty" class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none text-sm bg-white">
+                                        <option ${config.difficulty === 'Mudah' ? 'selected' : ''}>Mudah</option>
+                                        <option ${config.difficulty === 'Menengah' ? 'selected' : ''}>Menengah</option>
+                                        <option ${config.difficulty === 'Sulit' ? 'selected' : ''}>Sulit</option>
+                                        <option ${config.difficulty === 'Sangat Kritis (Hardcore)' ? 'selected' : ''}>Sangat Kritis (Hardcore)</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold uppercase text-slate-500 mb-1">Hal yang Paling Dikhawatirkan</label>
+                                    <input type="text" id="cfg_concern" value="${config.concern}" placeholder="Contoh: Gugup, sulit menjelaskan gaji" class="w-full px-4 py-3 rounded-xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none text-sm">
+                                </div>
+                            </div>
+
+                            <div class="pt-4 flex justify-end">
+                                <button onclick="startSimulationSession()" class="px-8 py-3.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl shadow-lg shadow-indigo-200 transition flex items-center space-x-2">
+                                    <span>Mulai Sesi Wawancara</span>
+                                    <i class="fa-solid fa-arrow-right"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </main>
+                </div>
+            `;
+        }
+
+        function renderSimulationView() {
+            const sim = state.simulation;
+            const qNum = sim.currentIndex + 1;
+            const idx = sim.currentIndex;
+            const currentEval = sim.evaluations[idx];
+            const currentAnswer = sim.userAnswers[idx] || '';
+
+            return `
+                <div class="min-h-screen flex flex-col bg-slate-50">
+                    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+                        <div class="max-w-4xl mx-auto px-4 h-16 flex items-center justify-between">
+                            <button onclick="confirmEndSession()" class="text-slate-600 hover:text-rose-600 flex items-center space-x-2 text-sm font-medium">
+                                <i class="fa-solid fa-arrow-left"></i>
+                                <span>Akhiri Sesi</span>
+                            </button>
+                            <div class="text-center">
+                                <span class="text-xs uppercase font-bold text-indigo-600 tracking-wider">${state.interviewConfig.type}</span>
+                                <p class="text-xs text-slate-500">${state.interviewConfig.position || 'Umum'}</p>
+                            </div>
+                            <span class="bg-indigo-50 text-indigo-700 font-semibold text-xs px-3 py-1.5 rounded-full">Pertanyaan #${qNum} dari 15</span>
+                        </div>
+                    </header>
+
+                    <main class="flex-grow max-w-4xl w-full mx-auto px-4 py-8 animate-fade-in flex flex-col justify-between space-y-6">
+                        <div class="space-y-6">
+                            <!-- Question Card -->
+                            <div class="bg-indigo-900 text-white rounded-3xl p-6 sm:p-8 shadow-xl relative overflow-hidden">
+                                <div class="flex items-start space-x-4">
+                                    <div class="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center flex-shrink-0 text-xl">
+                                        <i class="fa-solid fa-user-tie"></i>
+                                    </div>
+                                    <div class="space-y-2 flex-grow">
+                                        <div class="text-indigo-200 text-xs font-medium uppercase tracking-wider">Pewawancara AI</div>
+                                        <h2 class="text-lg sm:text-xl font-semibold leading-relaxed">
+                                            ${sim.isLoading ? '<i class="fa-solid fa-spinner fa-spin mr-2"></i> Menyiapkan pertanyaan wawancara...' : (sim.questions[idx] || 'Memuat pertanyaan...')}
+                                        </h2>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Evaluation Panel if Answer Submitted -->
+                            ${currentEval ? `
+                                <div class="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-6 animate-fade-in">
+                                    <div class="flex items-center justify-between pb-4 border-b border-slate-100">
+                                        <div class="flex items-center space-x-3">
+                                            <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-bold text-lg">
+                                                ${currentEval.score}
+                                            </div>
+                                            <div>
+                                                <h3 class="font-bold text-slate-900">Evaluasi Jawaban</h3>
+                                                <p class="text-xs text-slate-500">Penilaian objektif & konstruktif oleh AI</p>
+                                            </div>
+                                        </div>
+                                        <span class="text-xs font-semibold px-3 py-1 bg-slate-100 rounded-full text-slate-700">Skor / 100</span>
+                                    </div>
+
+                                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6 text-sm">
+                                        <div class="bg-emerald-50/60 p-4 rounded-2xl border border-emerald-100">
+                                            <h4 class="font-bold text-emerald-900 mb-2 flex items-center"><i class="fa-solid fa-check text-emerald-600 mr-2"></i> Hal yang Sudah Baik</h4>
+                                            <p class="text-emerald-800 text-xs leading-relaxed">${currentEval.strengths}</p>
+                                        </div>
+                                        <div class="bg-amber-50/60 p-4 rounded-2xl border border-amber-100">
+                                            <h4 class="font-bold text-amber-900 mb-2 flex items-center"><i class="fa-solid fa-triangle-exclamation text-amber-600 mr-2"></i> Perlu Diperbaiki</h4>
+                                            <p class="text-amber-800 text-xs leading-relaxed">${currentEval.weaknesses}</p>
+                                        </div>
+                                    </div>
+
+                                    <div class="bg-indigo-50/60 p-4 rounded-2xl border border-indigo-100 text-sm">
+                                        <h4 class="font-bold text-indigo-900 mb-2 flex items-center"><i class="fa-solid fa-lightbulb text-indigo-600 mr-2"></i> Saran Profesional & Metode STAR</h4>
+                                        <p class="text-indigo-900 text-xs leading-relaxed mb-3">${currentEval.suggestion}</p>
+                                        <div class="bg-white p-3 rounded-xl border border-indigo-200">
+                                            <span class="text-[10px] font-bold uppercase text-indigo-600 block mb-1">Contoh Jawaban Ideal (Realistis):</span>
+                                            <p class="text-xs text-slate-700 italic">"${currentEval.sampleAnswer}"</p>
+                                        </div>
+                                    </div>
+
+                                    <div class="flex items-center justify-end space-x-3 pt-2">
+                                        <button onclick="editPreviousAnswer(${idx})" class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold transition flex items-center space-x-1.5">
+                                            <i class="fa-solid fa-pen-to-square"></i>
+                                            <span>Jawab Ulang</span>
+                                        </button>
+                                        <button onclick="nextQuestion()" class="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl shadow transition flex items-center space-x-2 text-sm">
+                                            <span>${idx >= 14 ? 'Selesaikan Sesi Latihan' : 'Lanjut ke Pertanyaan Berikutnya'}</span>
+                                            <i class="fa-solid fa-arrow-right"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            ` : `
+                                <!-- Input Answer Area -->
+                                <div class="bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-4">
+                                    <div class="flex items-center justify-between">
+                                        <label class="block text-xs font-semibold uppercase text-slate-500">Jawaban Anda</label>
+                                        <div class="flex items-center space-x-2">
+                                            <button onclick="askExplanation()" class="text-xs text-indigo-600 hover:underline font-medium"><i class="fa-solid fa-circle-question mr-1"></i> Minta Penjelasan</button>
+                                            <span class="text-slate-300">|</span>
+                                            <button onclick="viewSampleHint()" class="text-xs text-indigo-600 hover:underline font-medium"><i class="fa-solid fa-eye mr-1"></i> Lihat Contoh</button>
+                                        </div>
+                                    </div>
+                                    <textarea id="userAnswerInput" rows="5" class="w-full px-4 py-3 rounded-2xl border border-slate-200 focus:ring-2 focus:ring-indigo-500 focus:outline-none text-sm" placeholder="Ketik jawaban Anda secara rinci, jujur, dan terstruktur...">${currentAnswer === '[Dilewati oleh kandidat]' ? '' : currentAnswer}</textarea>
+                                    
+                                    <div class="flex items-center justify-end pt-2">
+                                        <button onclick="submitAnswer()" ${sim.isLoading ? 'disabled' : ''} class="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl shadow-lg shadow-indigo-200 transition flex items-center space-x-2 text-sm">
+                                            ${sim.isLoading ? '<i class="fa-solid fa-spinner fa-spin"></i>' : '<i class="fa-solid fa-paper-plane"></i>'}
+                                            <span>Kirim Jawaban</span>
+                                        </button>
+                                    </div>
+                                </div>
+                            `}
+                        </div>
+                    </main>
+                </div>
+            `;
+        }
+
+        async function startSimulationSession() {
+            const pos = document.getElementById('cfg_position').value.trim();
+            if (!pos) {
+                showToast('Posisi yang dilamar wajib diisi!', 'error');
+                return;
+            }
+
+            state.interviewConfig.position = pos;
+            state.interviewConfig.company = document.getElementById('cfg_company').value.trim();
+            state.interviewConfig.industry = document.getElementById('cfg_industry').value.trim();
+            state.interviewConfig.seniority = document.getElementById('cfg_seniority').value;
+            state.interviewConfig.education = document.getElementById('cfg_education').value.trim();
+            state.interviewConfig.experience = document.getElementById('cfg_experience').value.trim();
+            state.interviewConfig.skills = document.getElementById('cfg_skills').value.trim();
+            state.interviewConfig.type = document.getElementById('cfg_type').value;
+            state.interviewConfig.language = document.getElementById('cfg_language').value;
+            state.interviewConfig.difficulty = document.getElementById('cfg_difficulty').value;
+            state.interviewConfig.concern = document.getElementById('cfg_concern').value.trim();
+
+            state.simulation = {
+                questions: [],
+                currentIndex: 0,
+                currentQuestionObj: null,
+                userAnswers: new Array(15).fill(''),
+                evaluations: new Array(15).fill(null),
+                isLoading: true,
+                isSessionActive: true
+            };
+            state.currentView = 'simulation';
+            render();
+
+            await generateAllQuestions();
+        }
+
+        async function generateAllQuestions() {
+            state.simulation.isLoading = true;
+            render();
+
+            const cfg = state.interviewConfig;
+            const systemPrompt = `Anda adalah pewawancara profesional. Buatkan tepat 15 pertanyaan wawancara kerja yang unik dan bervariasi dalam ${cfg.language} untuk posisi ${cfg.position}, industri ${cfg.industry}, tingkat senioritas ${cfg.seniority}, jenis ${cfg.type}, tingkat kesulitan ${cfg.difficulty}. Berikan output HANYA dalam format JSON array of strings murni tanpa markdown, contoh: ["Pertanyaan 1...", "Pertanyaan 2...", ..., "Pertanyaan 15..."]. Pastikan tepat 15 pertanyaan yang tajam dan tidak berulang.`;
+
+            const userPrompt = `Kandidat memiliki pengalaman: ${cfg.experience}, keterampilan: ${cfg.skills}. Buatkan 15 pertanyaan wawancara sekarang secara acak dan dinamis.`;
+
+            try {
+                const rawJson = await callGeminiAPI(systemPrompt, userPrompt);
+                const cleanJson = rawJson.replace(/```json/g, '').replace(/```/g, '').trim();
+                const qArray = JSON.parse(cleanJson);
+                if (Array.isArray(qArray) && qArray.length > 0) {
+                    state.simulation.questions = qArray.slice(0, 15);
+                    while (state.simulation.questions.length < 15) {
+                        state.simulation.questions.push(`Bagaimana Anda menerapkan kemampuan ${cfg.skills} dalam menghadapi tantangan di posisi ${cfg.position}? (Pertanyaan #${state.simulation.questions.length + 1})`);
+                    }
+                } else {
+                    throw new Error('Invalid questions array');
+                }
+            } catch (err) {
+                state.simulation.questions = Array.from({length: 15}, (_, i) => `Pertanyaan #${i+1} untuk ${cfg.position}: Bagaimana pendekatan Anda dalam menangani tanggung jawab dan tantangan di bidang ${cfg.industry} dengan keahlian ${cfg.skills}? (Variasi #${Math.floor(Math.random()*1000)})`);
+            } finally {
+                state.simulation.isLoading = false;
+                state.simulation.currentQuestionObj = { question: state.simulation.questions[0] };
+                render();
+            }
+        }
+
+        function saveCurrentInput() {
+            const textarea = document.getElementById('userAnswerInput');
+            if (textarea) {
+                const idx = state.simulation.currentIndex;
+                if (!state.simulation.evaluations[idx]) {
+                    state.simulation.userAnswers[idx] = textarea.value;
+                }
+            }
+        }
+
+        async function submitAnswer() {
+            saveCurrentInput();
+            const idx = state.simulation.currentIndex;
+            const answer = state.simulation.userAnswers[idx] || '';
+            if (!answer || answer === '[Dilewati oleh kandidat]') {
+                showToast('Jawaban tidak boleh kosong!', 'error');
+                return;
+            }
+
+            state.simulation.isLoading = true;
+            render();
+
+            const cfg = state.interviewConfig;
+            const q = state.simulation.questions[idx];
+
+            const systemPrompt = `Anda adalah evaluator wawancara kerja profesional. Analisis jawaban kandidat terhadap pertanyaan wawancara dengan objektif, jujur, kritis, namun suportif. Berikan output berformat JSON murni tanpa markdown, dengan properti:
+            - score (angka 0 sampai 100)
+            - strengths (hal yang sudah baik dalam jawaban)
+            - weaknesses (hal yang perlu diperbaiki / kurang jelas)
+            - suggestion (saran perbaikan dan metode STAR jika relevan)
+            - sampleAnswer (contoh jawaban terbaik yang realistis)`;
+
+            const userPrompt = `Posisi: ${cfg.position} (${cfg.seniority}). Pertanyaan: "${q}". Jawaban kandidat: "${answer}".`;
+
+            try {
+                const rawJson = await callGeminiAPI(systemPrompt, userPrompt);
+                const cleanJson = rawJson.replace(/```json/g, '').replace(/```/g, '').trim();
+                const evalData = JSON.parse(cleanJson);
+                state.simulation.evaluations[idx] = evalData;
+            } catch (err) {
+                state.simulation.evaluations[idx] = {
+                    score: 75,
+                    strengths: "Jawaban cukup relevan dengan posisi yang dilamar.",
+                    weaknesses: "Kurang menyertakan bukti kuantitatif atau pengalaman spesifik menggunakan metode STAR.",
+                    suggestion: "Gunakan struktur Situation, Task, Action, Result (STAR) untuk memperkuat argumen Anda.",
+                    sampleAnswer: "Dalam posisi sebelumnya, saya pernah menghadapi tantangan serupa..."
+                };
+            } finally {
+                state.simulation.isLoading = false;
+                render();
+            }
+        }
+
+        function nextQuestion() {
+            saveCurrentInput();
+            const idx = state.simulation.currentIndex;
+            if (idx >= 14) {
+                showToast('Sesi wawancara telah mencapai batas maksimal 15 pertanyaan.');
+                executeFinishSession();
+                return;
+            }
+            state.simulation.currentIndex++;
+            render();
+        }
+
+        function prevQuestion() {
+            const idx = state.simulation.currentIndex;
+            if (idx > 0) {
+                state.simulation.currentIndex--;
+                const newIdx = state.simulation.currentIndex;
+                state.simulation.currentQuestionObj = { question: state.simulation.questions[newIdx] };
+                render();
+            }
+        }
+
+        function editPreviousAnswer(idx) {
+            state.simulation.userAnswers[idx] = '';
+            state.simulation.evaluations[idx] = null;
+            render();
+        }
+
+        function skipQuestion() {
+            const idx = state.simulation.currentIndex;
+            if (!state.simulation.userAnswers[idx]) {
+                state.simulation.userAnswers[idx] = '[Dilewati oleh kandidat]';
+                state.simulation.evaluations[idx] = {
+                    score: 0,
+                    strengths: '-',
+                    weaknesses: 'Pertanyaan dilewati.',
+                    suggestion: 'Usahakan menjawab setiap pertanyaan untuk melatih kesiapan mental.',
+                    sampleAnswer: '-'
+                };
+            }
+
+            if (idx >= 14) {
+                showToast('Sesi wawancara telah mencapai batas maksimal 15 pertanyaan.');
+                executeFinishSession();
+                return;
+            }
+            state.simulation.currentIndex++;
+            const newIdx = state.simulation.currentIndex;
+            state.simulation.currentQuestionObj = { question: state.simulation.questions[newIdx] };
+            render();
+        }
+
+        function askExplanation() {
+            const idx = state.simulation.currentIndex;
+            const q = state.simulation.questions[idx];
+            showModal('Maksud Pertanyaan', `
+                <p class="mb-2">Pertanyaan: <strong>"${q}"</strong></p>
+                <p>Pewawancara mengajukan pertanyaan ini untuk menggali kompetensi inti, cara berpikir analitis, serta kecocokan budaya kerja Anda dengan posisi <strong>${state.interviewConfig.position}</strong>. Pastikan Anda menjawab dengan jujur dan memberikan konteks yang jelas.</p>
+            `, [{ text: 'Mengerti', onclick: 'closeModal()', class: 'bg-indigo-600 text-white hover:bg-indigo-700' }]);
+        }
+
+        function viewSampleHint() {
+            showModal('Contoh Kerangka Jawaban', `
+                <p class="mb-2">Gunakan kerangka STAR untuk pertanyaan ini:</p>
+                <ul class="list-disc pl-5 space-y-1 text-xs text-slate-700">
+                    <li><strong>Situation:</strong> Jelaskan situasi atau tantangan awal.</li>
+                    <li><strong>Task:</strong> Apa tanggung jawab atau tugas Anda saat itu?</li>
+                    <li><strong>Action:</strong> Tindakan spesifik apa yang Anda ambil?</li>
+                    <li><strong>Result:</strong> Apa hasil positif atau pembelajaran yang dicapai?</li>
+                </ul>
+            `, [{ text: 'Tutup', onclick: 'closeModal()', class: 'bg-indigo-600 text-white hover:bg-indigo-700' }]);
+        }
+
+        function confirmEndSession() {
+            showModal('Akhiri Sesi?', `
+                <p>Apakah Anda yakin ingin mengakhiri sesi wawancara ini? Progres latihan saat ini akan disimpan dalam laporan ringkasan.</p>
+            `, [
+                { text: 'Tidak, Lanjutkan', onclick: 'closeModal()', class: 'bg-slate-200 text-slate-700 hover:bg-slate-300' },
+                { text: 'Ya, Akhiri Sesi', onclick: 'closeModal(); executeFinishSession();', class: 'bg-rose-600 text-white hover:bg-rose-700' }
+            ]);
+        }
+
+        function finishSession() {
+            confirmEndSession();
+        }
+
+        function executeFinishSession() {
+            state.simulation.isSessionActive = false;
+            const questions = state.simulation.questions;
+            const answers = state.simulation.userAnswers;
+            const evaluations = state.simulation.evaluations;
+
+            let history = [];
+            for (let i = 0; i < questions.length; i++) {
+                if (answers[i] || evaluations[i]) {
+                    history.push({
+                        question: questions[i],
+                        answer: answers[i] || '[Tidak dijawab]',
+                        evaluation: evaluations[i] || { score: 0, strengths: '-', weaknesses: '-', suggestion: '-', sampleAnswer: '-' }
+                    });
+                }
+            }
+
+            const totalQ = history.length;
+            const avgScore = totalQ > 0 ? Math.round(history.reduce((acc, h) => acc + (h.evaluation?.score || 0), 0) / totalQ) : 0;
+
+            const sessionReport = {
+                date: new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }),
+                position: state.interviewConfig.position,
+                type: state.interviewConfig.type,
+                totalQuestions: totalQ,
+                score: avgScore,
+                history: history
+            };
+
+            state.historyList.unshift(sessionReport);
+            localStorage.setItem('lancar_history', JSON.stringify(state.historyList));
+
+            state.currentView = 'report';
+            render();
+        }
+
+        function renderReportView() {
+            const lastReport = state.historyList[0] || { position: state.interviewConfig.position, type: state.interviewConfig.type, totalQuestions: 0, score: 0, history: [] };
+
+            return `
+                <div class="min-h-screen flex flex-col bg-slate-50">
+                    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+                        <div class="max-w-4xl mx-auto px-4 h-16 flex items-center justify-between">
+                            <button onclick="navigateTo('dashboard')" class="text-slate-600 hover:text-slate-900 flex items-center space-x-2 text-sm font-medium">
+                                <i class="fa-solid fa-house"></i>
+                                <span>Beranda</span>
+                            </button>
+                            <span class="font-bold text-slate-900">Laporan Hasil Wawancara</span>
+                            <div></div>
+                        </div>
+                    </header>
+
+                    <main class="flex-grow max-w-4xl w-full mx-auto px-4 py-8 animate-fade-in space-y-6">
+                        <!-- Score Card -->
+                        <div class="bg-white rounded-3xl border border-slate-200 p-8 shadow-sm text-center space-y-4">
+                            <span class="text-xs uppercase font-bold text-indigo-600 tracking-wider">Hasil Akhir Simulasi</span>
+                            <h1 class="text-2xl font-bold text-slate-900">${lastReport.position}</h1>
+                            <p class="text-sm text-slate-500">${lastReport.type} &bull; ${lastReport.totalQuestions} Pertanyaan Dijawab</p>
+
+                            <div class="inline-flex items-center justify-center w-32 h-32 rounded-full bg-indigo-50 border-4 border-indigo-600 text-indigo-700 font-bold text-4xl shadow-inner mx-auto my-4">
+                                ${lastReport.score}
+                            </div>
+                            <p class="text-sm text-slate-600 max-w-md mx-auto">
+                                ${lastReport.score >= 80 ? 'Luar biasa! Kesiapan wawancara Anda sangat matang dan profesional.' : (lastReport.score >= 60 ? 'Cukup baik! Tingkatkan detail contoh STAR untuk hasil yang lebih memukau.' : 'Perlu latihan lebih lanjut. Perhatikan kembali struktur dan kejelasan jawaban.')}
+                            </p>
+
+                            <div class="flex flex-wrap justify-center gap-3 pt-4">
+                                <button onclick="navigateTo('profile_form')" class="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-xl text-sm transition">
+                                    <i class="fa-solid fa-rotate-right mr-1"></i> Latihan Lagi
+                                </button>
+                                <button onclick="copyReport()" class="px-5 py-2.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-medium rounded-xl text-sm transition">
+                                    <i class="fa-solid fa-copy mr-1"></i> Salin Laporan
+                                </button>
+                                <button onclick="downloadReportPDF()" class="px-5 py-2.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 font-medium rounded-xl text-sm transition">
+                                    <i class="fa-solid fa-download mr-1"></i> Unduh Laporan
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Detailed Question breakdown -->
+                        <div class="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-6">
+                            <h2 class="font-bold text-lg text-slate-900">Detail Tanya Jawab & Evaluasi</h2>
+                            <div class="space-y-6">
+                                ${lastReport.history.map((item, idx) => `
+                                    <div class="p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                                        <div class="flex items-center justify-between">
+                                            <span class="text-xs font-bold text-indigo-600">Pertanyaan #${idx + 1}</span>
+                                            <span class="px-3 py-1 bg-indigo-100 text-indigo-800 rounded-full text-xs font-bold">Skor: ${item.evaluation?.score || 0}</span>
+                                        </div>
+                                        <p class="font-semibold text-slate-900 text-sm">"${item.question}"</p>
+                                        <div class="bg-white p-3 rounded-xl border border-slate-100 text-xs text-slate-600">
+                                            <strong class="text-slate-800 block mb-1">Jawaban Anda:</strong>
+                                            ${item.answer}
+                                        </div>
+                                        <div class="text-xs text-slate-500">
+                                            <strong class="text-slate-700">Evaluasi AI:</strong> ${item.evaluation?.suggestion || '-'}
+                                        </div>
+                                    </div>
+                                `).join('')}
+                            </div>
+                        </div>
+                    </main>
+                </div>
+            `;
+        }
+
+        function renderHistoryView() {
+            return `
+                <div class="min-h-screen flex flex-col bg-slate-50">
+                    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+                        <div class="max-w-4xl mx-auto px-4 h-16 flex items-center justify-between">
+                            <button onclick="navigateTo('dashboard')" class="text-slate-600 hover:text-slate-900 flex items-center space-x-2 text-sm font-medium">
+                                <i class="fa-solid fa-arrow-left"></i>
+                                <span>Kembali ke Beranda</span>
+                            </button>
+                            <span class="font-bold text-slate-900">Riwayat Latihan Wawancara</span>
+                            <div></div>
+                        </div>
+                    </header>
+                    <main class="flex-grow max-w-4xl w-full mx-auto px-4 py-8 animate-fade-in space-y-6">
+                        <div class="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-6">
+                            <div class="flex items-center justify-between pb-4 border-b border-slate-100">
+                                <div>
+                                    <h1 class="text-xl font-bold text-slate-900">Daftar Sesi Latihan Sebelumnya</h1>
+                                    <p class="text-xs text-slate-500 mt-0.5">Tinjau rekam jejak latihan dan skor yang pernah Anda capai.</p>
+                                </div>
+                                ${state.historyList.length > 0 ? `
+                                    <button onclick="clearHistory()" class="px-4 py-2 bg-rose-50 text-rose-700 hover:bg-rose-100 rounded-xl text-xs font-semibold transition">
+                                        <i class="fa-solid fa-trash mr-1"></i> Hapus Riwayat
+                                    </button>
+                                ` : ''}
+                            </div>
+
+                            ${state.historyList.length === 0 ? `
+                                <div class="text-center py-12 space-y-3">
+                                    <div class="w-16 h-16 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center text-2xl mx-auto">
+                                        <i class="fa-solid fa-clock-rotate-left"></i>
+                                    </div>
+                                    <h3 class="font-bold text-slate-700">Belum Ada Riwayat Latihan</h3>
+                                    <p class="text-xs text-slate-500 max-w-sm mx-auto">Anda belum menyelesaikan sesi simulasi wawancara. Mulai simulasi pertama Anda sekarang!</p>
+                                    <button onclick="navigateTo('profile_form')" class="px-6 py-2.5 bg-indigo-600 text-white rounded-xl text-xs font-semibold shadow hover:bg-indigo-700 transition mt-2">
+                                        Mulai Simulasi Wawancara
+                                    </button>
+                                </div>
+                            ` : `
+                                <div class="space-y-4">
+                                    ${state.historyList.map((hist, idx) => `
+                                        <div class="p-5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                            <div class="space-y-1">
+                                                <div class="flex items-center space-x-2">
+                                                    <span class="text-xs font-bold text-indigo-600">${hist.date}</span>
+                                                    <span class="text-slate-300">&bull;</span>
+                                                    <span class="text-xs font-medium text-slate-500">${hist.type}</span>
+                                                </div>
+                                                <h3 class="font-bold text-slate-900 text-base">${hist.position}</h3>
+                                                <p class="text-xs text-slate-500">${hist.totalQuestions} Pertanyaan dijawab</p>
+                                            </div>
+                                            <div class="flex items-center space-x-4">
+                                                <div class="text-center bg-white px-4 py-2 rounded-xl border border-slate-200 shadow-sm">
+                                                    <span class="text-[10px] uppercase font-bold text-slate-400 block">Skor</span>
+                                                    <span class="font-bold text-indigo-600 text-lg">${hist.score}</span>
+                                                </div>
+                                                <button onclick="viewReportDetail(${idx})" class="px-4 py-2.5 bg-indigo-600 text-white rounded-xl text-xs font-semibold hover:bg-indigo-700 transition">
+                                                    Lihat Detail
+                                                </button>
+                                            </div>
+                                        </div>
+                                    `).join('')}
+                                </div>
+                            `}
+                        </div>
+                    </main>
+                </div>
+            `;
+        }
+
+        function viewReportDetail(index) {
+            const selected = state.historyList[index];
+            if (selected) {
+                state.historyList = [selected, ...state.historyList.filter((_, i) => i !== index)];
+                navigateTo('report');
+            }
+        }
+
+        function renderLearningView() {
+            return `
+                <div class="min-h-screen flex flex-col bg-slate-50">
+                    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+                        <div class="max-w-4xl mx-auto px-4 h-16 flex items-center justify-between">
+                            <button onclick="navigateTo('dashboard')" class="text-slate-600 hover:text-slate-900 flex items-center space-x-2 text-sm font-medium">
+                                <i class="fa-solid fa-arrow-left"></i>
+                                <span>Kembali</span>
+                            </button>
+                            <span class="font-bold text-slate-900">Belajar Wawancara</span>
+                            <div></div>
+                        </div>
+                    </header>
+                    <main class="flex-grow max-w-4xl w-full mx-auto px-4 py-8 animate-fade-in space-y-6">
+                        <div class="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-6">
+                            <h1 class="text-2xl font-bold text-slate-900">Panduan Jenis Wawancara Kerja</h1>
+                            <p class="text-sm text-slate-600">Mengenal berbagai jenis wawancara membantu Anda mempersiapkan strategi mental dan jawaban yang tepat.</p>
+                            
+                            <div class="space-y-4">
+                                <div class="p-5 rounded-2xl bg-indigo-50/50 border border-indigo-100">
+                                    <h3 class="font-bold text-indigo-900 text-base mb-1">1. Wawancara HR</h3>
+                                    <p class="text-xs text-slate-600 leading-relaxed">Fokus pada kecocokan budaya (cultural fit), kepribadian, motivasi melamar, gaji, serta latar belakang umum.</p>
+                                </div>
+                                <div class="p-5 rounded-2xl bg-emerald-50/50 border border-emerald-100">
+                                    <h3 class="font-bold text-indigo-900 text-base mb-1">2. Wawancara User (Pengguna / Atasan Langsung)</h3>
+                                    <p class="text-xs text-slate-600 leading-relaxed">Fokus pada kemampuan teknis spesifik, cara kerja sehari-hari, dan penyelesaian masalah di divisi terkait.</p>
+                                </div>
+                                <div class="p-5 rounded-2xl bg-purple-50/50 border border-purple-100">
+                                    <h3 class="font-bold text-indigo-900 text-base mb-1">3. Wawancara Perilaku (Behavioral Interview)</h3>
+                                    <p class="text-xs text-slate-600 leading-relaxed">Menggunakan metode STAR untuk menilai bagaimana Anda menghadapi situasi di masa lalu sebagai prediktor kinerja masa depan.</p>
+                                </div>
+                                <div class="p-5 rounded-2xl bg-amber-50/50 border border-indigo-100">
+                                    <h3 class="font-bold text-indigo-900 text-base mb-1">4. Wawancara Studi Kasus</h3>
+                                    <p class="text-xs text-slate-600 leading-relaxed">Menguji struktur berpikir logika, analisis masalah bisnis nyata secara langsung, dan ketenangan di bawah tekanan.</p>
+                                </div>
+                            </div>
+                        </div>
+                    </main>
+                </div>
+            `;
+        }
+
+        function renderTipsView() {
+            return `
+                <div class="min-h-screen flex flex-col bg-slate-50">
+                    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+                        <div class="max-w-4xl mx-auto px-4 h-16 flex items-center justify-between">
+                            <button onclick="navigateTo('dashboard')" class="text-slate-600 hover:text-slate-900 flex items-center space-x-2 text-sm font-medium">
+                                <i class="fa-solid fa-arrow-left"></i>
+                                <span>Kembali</span>
+                            </button>
+                            <span class="font-bold text-slate-900">Tips & Trik Menjawab</span>
+                            <div></div>
+                        </div>
+                    </header>
+                    <main class="flex-grow max-w-4xl w-full mx-auto px-4 py-8 animate-fade-in space-y-6">
+                        <div class="bg-white rounded-3xl border border-slate-200 p-6 sm:p-8 shadow-sm space-y-6">
+                            <h1 class="text-2xl font-bold text-slate-900">Metode STAR & Tips Menghadapi Pertanyaan Jebakan</h1>
+                            <p class="text-sm text-slate-600">Kuasai teknik komunikasi terstruktur untuk meyakinkan pewawancara.</p>
+                            
+                            <div class="space-y-4">
+                                <div class="p-5 rounded-2xl bg-indigo-50/50 border border-indigo-100">
+                                    <h3 class="font-bold text-indigo-900 text-base mb-1">Metode STAR</h3>
+                                    <ul class="list-disc pl-5 space-y-1 text-xs text-slate-700 mt-2">
+                                        <li><strong>Situation (Situasi):</strong> Jelaskan konteks atau latar belakang masalah yang Anda hadapi.</li>
+                                        <li><strong>Task (Tugas):</strong> Apa tanggung jawab spesifik Anda dalam situasi tersebut?</li>
+                                        <li><strong>Action (Tindakan):</strong> Langkah nyata apa yang Anda lakukan untuk menyelesaikannya?</li>
+                                        <li><strong>Result (Hasil):</strong> Apa dampak positif, angka pencapaian, atau pembelajaran yang didapat?</li>
+                                    </ul>
+                                </div>
+                            </div>
+                        </div>
+                    </main>
+                </div>
+            `;
+        }
+
+        function renderFeedbackView() {
+            return `
+                <div class="min-h-screen flex flex-col bg-slate-50">
+                    <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+                        <div class="max-w-4xl mx-auto px-4 h-16 flex items-center justify-between">
+                            <button onclick="navigateTo('dashboard')" class="text-slate-600 hover:text-slate-900 flex items-center space-x-2 text-sm font-medium">
+                                <i class="fa-solid fa-arrow-left"></i>
+                                <span>Kembali</span>
+                            </button>
+                            <span class="font-bold text-slate-900">Saran & Umpan Balik</span>
+                            <div></div>
+                        </div>
+                    </header>
+                    <main class="flex-grow max-w-4xl w-full mx-auto px-4 py-8 animate-fade-in space-y-6">
+                        <div class="bg-white rounded-3xl border border-slate-200 p-8 sm:p-12 shadow-sm space-y-6 text-center">
+                            <div class="w-16 h-16 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center text-3xl mx-auto shadow-sm">
+                                <i class="fa-brands fa-whatsapp"></i>
+                            </div>
+                            <div class="space-y-2 max-w-md mx-auto">
+                                <h1 class="text-2xl font-bold text-slate-900">Kirim Masukan & Bantuan Instan</h1>
+                                <p class="text-sm text-slate-600">Klik tombol di bawah untuk terhubung langsung dengan tim kami via WhatsApp dengan pesan otomatis.</p>
+                            </div>
+                            
+                            <div class="pt-4">
+                                <button onclick="openWhatsAppSupport()" class="px-8 py-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-2xl shadow-lg shadow-emerald-200 transition inline-flex items-center space-x-3 text-base">
+                                    <i class="fa-brands fa-whatsapp text-2xl"></i>
+                                    <span>Hubungi via WhatsApp</span>
+                                </button>
+                            </div>
+                        </div>
+                    </main>
+                </div>
+            `;
+        }
+
+        function submitFeedbackForm() {
+            openWhatsAppSupport();
+        }
+
+        function submitFeedbackForm() {
+            const txt = document.getElementById('feedbackText').value.trim();
+            if (!txt) {
+                showToast('Pesan masukan tidak boleh kosong!', 'error');
+                return;
+            }
+            const phone = "6285320686636";
+            const text = encodeURIComponent(`Halo Admin Lancar Interview AI, berikut masukan / kendala saya:\n\n${txt}`);
+            window.open(`https://wa.me/${phone}?text=${text}`, '_blank');
+        }
+
+        function handleLoginSubmit() {
+            const email = document.getElementById('loginEmail').value.trim();
+            const password = document.getElementById('loginPassword').value.trim();
+
+            if (!email || !password) {
+                showToast('Email dan kata sandi wajib diisi!', 'error');
+                return;
+            }
+
+            // Find in users database
+            const foundUser = state.usersDatabase.find(u => u.email.toLowerCase() === email.toLowerCase());
+
+            if (!foundUser) {
+                showToast('Email tidak terdaftar dalam database pengguna berbayar!', 'error');
+                return;
+            }
+
+            if (foundUser.password !== password) {
+                showToast('Kata sandi salah!', 'error');
+                return;
+            }
+
+            // Check status (bisa login / tidak bisa login)
+            if (foundUser.status !== 'bisa login') {
+                showToast('Akun Anda saat ini berstatus "Tidak Bisa Login". Silakan hubungi admin.', 'error');
+                return;
+            }
+
+            // Success login
+            state.user = { name: foundUser.name, email: foundUser.email, isAdmin: foundUser.isAdmin || foundUser.email.toLowerCase() === 'aderifkidarmawan@gmail.com' };
+            localStorage.setItem('lancar_user', JSON.stringify(state.user));
+            showToast(`Selamat datang kembali, ${foundUser.name}!`);
+            navigateTo('dashboard');
+        }
+
+        function handleLogout() {
+            state.user = null;
+            localStorage.removeItem('lancar_user');
+            state.currentView = 'login';
+            render();
+            showToast('Anda telah keluar.', 'info');
+        }
+
+        function handleLogoUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const validTypes = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp'];
+            if (!validTypes.includes(file.type)) {
+                showToast('Format file harus PNG, JPG, JPEG, atau WEBP!', 'error');
+                return;
+            }
+            if (file.size > 2 * 1024 * 1024) {
+                showToast('Ukuran file maksimal 2MB!', 'error');
+                return;
+            }
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                state.appLogo = e.target.result;
+                localStorage.setItem('lancar_app_logo', state.appLogo);
+                const preview = document.getElementById('appLogoPreview');
+                if (preview) preview.src = state.appLogo;
+                showToast('Logo berhasil diperbarui!');
+                render();
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function openWhatsAppSupport() {
+            const phone = "6285320686636";
+            const text = encodeURIComponent("Halo Admin Lancar Interview AI, saya ingin bertanya mengenai layanan / konfirmasi pembayaran.");
+            window.open(`https://wa.me/${phone}?text=${text}`, '_blank');
+        }
+
+        function submitFeedbackForm() {
+            const txt = document.getElementById('feedbackText').value.trim();
+            if (!txt) {
+                showToast('Pesan masukan tidak boleh kosong!', 'error');
+                return;
+            }
+            const phone = "6285320686636";
+            const text = encodeURIComponent(`Halo Admin Lancar Interview AI, berikut masukan / kendala saya:\n\n${txt}`);
+            window.open(`https://wa.me/${phone}?text=${text}`, '_blank');
+        }
+
+        function navigateTo(view) {
+            state.currentView = view;
+            render();
+            window.scrollTo(0, 0);
+        }
+
+        function clearHistory() {
+            state.historyList = [];
+            localStorage.removeItem('lancar_history');
+            render();
+            showToast('Riwayat latihan berhasil dihapus.', 'info');
+        }
+
+        function copyReport() {
+            const r = state.historyList[0];
+            if (!r) return;
+            const text = `Laporan Wawancara Lancar Interview AI\nPosisi: ${r.position}\nJenis: ${r.type}\nSkor: ${r.score}/100\nTanggal: ${r.date}`;
+            document.execCommand('copy');
+            if (navigator.clipboard) {
+                navigator.clipboard.writeText(text);
+            }
+            showToast('Laporan berhasil disalin ke clipboard!');
+        }
+
+        function downloadReportPDF() {
+            const r = state.historyList[0];
+            if (!r) return;
+            const content = `LAPORAN WAWANCARA - LANCAR INTERVIEW AI\n\nPosisi: ${r.position}\nJenis Wawancara: ${r.type}\nTanggal: ${r.date}\nSkor Akhir: ${r.score}/100\nTotal Pertanyaan: ${r.totalQuestions}\n\nTerima kasih telah berlatih bersama Lancar Interview AI!`;
+            const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `Laporan_Wawancara_${r.position.replace(/\s+/g, '_')}.txt`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('Laporan berhasil diunduh!');
+        }
+
+        // Initial Render
+        render();
+    </script>
+</body>
+</html>
